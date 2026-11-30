@@ -1,6 +1,6 @@
 // Meister Chat: guarda só a página e os ícones, para a app abrir depressa e mostrar-se mesmo sem rede.
 // Os pedidos aos modelos (/v1/...) e à voz nunca passam por aqui nem ficam guardados.
-const CACHE = 'meister-chat-5';
+const CACHE = 'meister-chat-17';
 const SHELL = ['/mobile', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', event => {

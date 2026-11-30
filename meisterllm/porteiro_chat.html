@@ -12,6 +12,9 @@
 <meta name="apple-mobile-web-app-title" content="Meister Chat">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Meister Chat</title>
+<link rel="stylesheet" href="/katex/katex.min.css">
+<script src="/katex/katex.min.js"></script>
+<script src="/katex/auto-render.min.js"></script>
 <style>
 :root { --bg:#12151b; --card:#1b2029; --line:#2c3442; --text:#e6e9ef; --dim:#8f99ab; --accent:#4fb3ff; --mine:#22405c; --bad:#ff6b6b; }
 * { box-sizing:border-box; }
@@ -30,6 +33,7 @@ select { max-width:46vw; }
 .msg.note { align-self:center; color:var(--bad); font-size:14px; background:none; }
 .msg pre { background:#0b0d11; border:1px solid var(--line); border-radius:8px; padding:9px; overflow-x:auto; white-space:pre; margin:6px 0; font:13px/1.45 Consolas, monospace; }
 .msg code { background:#0b0d11; border-radius:4px; padding:1px 4px; font:13px Consolas, monospace; } .msg pre code { background:none; padding:0; }
+.shot { max-width:100%; border-radius:10px; margin-top:6px; display:block; } .shot.mini { max-height:40px; width:auto; margin:0; border-radius:6px; display:inline-block; }
 .dim { color:var(--dim); } .small { font-size:13px; }
 form#send { display:flex; gap:8px; align-items:flex-end; padding:10px 12px; border-top:1px solid var(--line); padding-bottom:max(10px, env(safe-area-inset-bottom)); }
 /* a caixa de texto cresce sozinha; os botões ficam do mesmo tamanho, sempre em baixo */
@@ -46,6 +50,25 @@ textarea { flex:1; resize:none; padding:9px 10px; max-height:38vh; }
 #attach .x { margin-left:auto; flex:none; padding:3px 9px; }
 .block { position:relative; }
 .block .dl { position:absolute; top:6px; right:6px; padding:2px 8px; font-size:12px; background:#1b2029; opacity:.85; }
+#gpu-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+#gpu-overlay.hidden { display: none; }
+.gpu-card { background: #1b1f2a; color: #e8eaf0; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; width: min(460px, 96vw); max-height: 86vh; overflow: auto; padding: 14px 16px; }
+.gpu-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.gpu-h button { background: none; border: none; color: inherit; font-size: 20px; cursor: pointer; }
+#gpu-rows .gr { display: grid; grid-template-columns: 68px 1fr 1fr 1fr; gap: 6px; padding: 7px 2px; border-bottom: 1px solid rgba(255,255,255,.08); font-variant-numeric: tabular-nums; font-size: 14px; }
+#gpu-rows .hot { color: #ff6b6b; font-weight: 700; }
+.gpu-foot { margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gpu-foot button { background: #3a2028; color: #ffb4b4; border: 1px solid #5a2a38; border-radius: 8px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+#gpu-reboot-st { font-size: 13px; opacity: .85; }
+#rig-loading { padding: 6px 12px; background: #1b1f2a; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 13px; }
+#rig-loading.hidden { display: none; }
+/* Indicador «rig livre / em uso» ao lado do título (lido do /status; nomes só para admin). */
+.rig-uso { font-weight: 500; font-size: 12px; margin-left: 8px; opacity: .9; }
+.rig-uso.hidden { display: none; }
+.rig-uso::before { content: "●"; margin-right: 5px; color: #43d6a0; }
+.rig-uso.ocupada::before { color: #e0a53a; }
+.rlbar { height: 4px; background: rgba(255,255,255,.14); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.rlbar > span { display: block; height: 100%; width: 0; background: #5b9cff; transition: width .4s ease; }
 </style>
 </head>
 <body>
@@ -63,16 +86,25 @@ textarea { flex:1; resize:none; padding:9px 10px; max-height:38vh; }
     <button id="pc-abrir" class="main" style="width:100%">Abrir controlo remoto</button>
   </details>
 </section>
-<header class="hidden"><strong>Meister Chat</strong><select id="model" title="Modelo"></select><button id="remoto-pc" title="Acesso remoto ao PC">🖥️</button><button id="new" title="Conversa nova">Nova</button><button id="leave" title="Esquecer a chave neste aparelho">Sair</button></header>
+<header class="hidden"><strong>Meister Chat <span id="rig-uso" class="rig-uso hidden"></span></strong><select id="model" title="Modelo"></select><button id="remoto-pc" title="Acesso remoto ao PC">🖥️</button><button id="admin-rig" class="hidden" title="Administração da rig (criar e gerir chaves)">🔑</button><button id="gpu-btn" class="hidden" title="Temperaturas das placas">🌡️</button><button id="new" title="Conversa nova">Nova</button><button id="leave" title="Esquecer a chave neste aparelho">Sair</button></header>
+<div id="rig-loading" class="hidden"><span id="rig-loading-text"></span><div class="rlbar"><span id="rig-loading-fill"></span></div></div>
 <div id="log" class="hidden"></div>
 <div id="attach" class="hidden"></div>
-<form id="send" class="hidden"><button type="button" id="clip" class="icon" title="Anexar ficheiro">📎</button><button type="button" id="cam" class="icon" title="Tirar foto">📷</button><textarea id="text" rows="1" placeholder="Escreve uma mensagem"></textarea><button id="go" class="main" title="Enviar" aria-label="Enviar">↑</button></form>
-<input id="file" type="file" class="hidden" accept="image/*,application/pdf,text/*,.md,.py,.js,.ts,.json,.csv,.html,.css,.sh,.txt,.xml,.yaml,.yml">
+<form id="send" class="hidden"><button type="button" id="clip" class="icon" title="Anexar ficheiro">📎</button><button type="button" id="cam" class="icon" title="Tirar foto">📷</button><button type="button" id="paint" class="icon" title="Gerar uma imagem a partir do texto escrito">🎨</button><textarea id="text" rows="1" placeholder="Escreve uma mensagem · v15"></textarea><button id="go" class="main" title="Enviar" aria-label="Enviar">↑</button></form>
+<input id="file" type="file" class="hidden" accept="image/*,application/pdf,text/*,.md,.py,.js,.ts,.json,.csv,.html,.css,.sh,.txt,.xml,.yaml,.yml,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
 <input id="photo" type="file" class="hidden" accept="image/*" capture="environment">
+<div id="gpu-overlay" class="hidden">
+  <div class="gpu-card">
+    <div class="gpu-h"><strong>🌡️ Placas da rig</strong><button id="gpu-close" title="Fechar">✕</button></div>
+    <div id="gpu-rows">A ler…</div>
+    <div class="gpu-foot"><button id="gpu-reboot">↻ Reiniciar a rig</button><span id="gpu-reboot-st"></span></div>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
-const SYSTEM = 'És um assistente prestável. Respondes em português de Portugal, de forma clara e direta, salvo se te pedirem outra língua.';
+const SYSTEM = 'És um assistente prestável. Respondes em português de Portugal, de forma clara e direta, salvo se te pedirem outra língua. Quando escreveres matemática (frações, expoentes, raízes, equações), usa LaTeX: fórmulas em linha entre \\( e \\), e fórmulas destacadas entre $$ e $$. Esta app gera imagens: tu não as geras, mas se te pedirem uma imagem, desenho ou logótipo, nunca digas que não é possível — diz para escreverem a descrição e tocarem no botão 🎨 (ou começarem a mensagem por «gera uma imagem de…»).';
+const RIG_LAN = '__RIG_LAN__';   // endereço LOCAL da rig (injetado pelo porteiro); vazio ou por preencher = sem botão de administração
 let key = store.get('chave'), history = [], running = null;
 try { history = JSON.parse(store.get('conversa') || '[]'); } catch (e) { history = []; }
 
@@ -94,9 +126,36 @@ function rich(node, text) {  // texto com blocos de código e `código` — cons
     });
   });
 }
+// Desenha a matemática em LaTeX (KaTeX) no elemento. $$…$$ e \[…\] em bloco; $…$ e \(…\) em linha. Não toca em código.
+function renderMath(node) {
+  if (!node || !window.renderMathInElement) return;
+  try {
+    window.renderMathInElement(node, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '\\[', right: '\\]', display: true },
+        { left: '\\(', right: '\\)', display: false },
+        { left: '$', right: '$', display: false },
+      ],
+      throwOnError: false,
+      ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+    });
+  } catch (e) { /* matemática malformada: fica o texto */ }
+}
+function userContent(content) {  // conteúdo do utilizador (texto ou texto+imagem) -> { text, images[] }
+  if (typeof content === 'string') return { text: content, images: [] };
+  const out = { text: '', images: [] };
+  (content || []).forEach(p => { if (p.type === 'text') out.text += p.text; else if (p.type === 'image_url' && p.image_url) out.images.push(p.image_url.url); });
+  return out;
+}
 function bubble(kind, text) {
   const node = document.createElement('div'); node.className = 'msg ' + kind;
-  kind === 'bot' ? rich(node, text) : node.textContent = text;
+  if (kind === 'bot') { rich(node, text); renderMath(node); }
+  else if (kind === 'user') {
+    const c = userContent(text);
+    if (c.text) { const t = document.createElement('div'); t.textContent = c.text; node.append(t); }
+    c.images.forEach(src => { const im = document.createElement('img'); im.src = src; im.className = 'shot'; node.append(im); });
+  } else node.textContent = text;
   $('log').append(node); $('log').scrollTop = $('log').scrollHeight; return node;
 }
 function draw() { $('log').replaceChildren(); history.forEach(m => bubble(m.role === 'user' ? 'user' : 'bot', m.content)); }
@@ -111,22 +170,51 @@ async function enter() {
   const answer = await fetch('/v1/models', { headers: { Authorization: 'Bearer ' + key } });
   if (answer.status === 401) throw new Error('Chave errada ou cortada.');
   if (!answer.ok) throw new Error('A rig respondeu com o erro ' + answer.status + '.');
-  const models = (await answer.json()).data || [];
+  const info = await answer.json(), models = info.data || [];
   if (!models.length) throw new Error('Esta chave não tem nenhum modelo ao alcance.');
+  visionByModel = {}; models.forEach(m => { visionByModel[m.id] = !!m.vision; });
   const wanted = store.get('modelo');
   $('model').replaceChildren(...models.map(m => Object.assign(document.createElement('option'), { value: m.id, textContent: m.id, selected: m.id === wanted })));
+  $('admin-rig').classList.toggle('hidden', !(info.admin && RIG_LAN && !RIG_LAN.includes('__')));   // só a chaves admin, e só se a rig deu o seu endereço local
+  $('gpu-btn').classList.toggle('hidden', !info.admin);   // temperaturas das placas: só a admin (vai pelo porteiro, serve na VPN e de fora)
   store.set('chave', key); show(true); draw(); $('text').focus();
 }
 
-async function ask(text) {
-  history.push({ role: 'user', content: text }); bubble('user', text); keep();
-  const node = bubble('bot', ''); node.textContent = '…';
+function firstVisionModel() { return Object.keys(visionByModel).find(id => visionByModel[id]) || ''; }  // modelo que vê imagens, ou ''
+function anyVisionModel() { return !!firstVisionModel(); }
+// O que vai ao modelo que responde: as imagens já vêm LIDAS (texto da transcrição), não se reenvia a imagem.
+function messagesForSend() {
+  const msgs = [{ role: 'system', content: SYSTEM }, ...history];
+  return msgs.map(m => {
+    if (Array.isArray(m.content)) {
+      const texto = userContent(m.content).text;
+      const lido = m.reading ? ('\n\n[Conteúdo da imagem, lido por um leitor de imagens]:\n"""\n' + m.reading + '\n"""') : ' [imagem]';
+      return { role: m.role, content: (texto || 'Vê a imagem.') + lido };
+    }
+    return m;
+  });
+}
+// Pede ao modelo de visão para transcrever fielmente a imagem (sem resolver). Devolve o texto lido.
+async function readImage(imageData) {
+  const vl = firstVisionModel();
+  if (!vl) throw new Error('sem modelo de visão');
+  const body = JSON.stringify({ model: vl, stream: false, messages: [{ role: 'user', content: [
+    { type: 'text', text: 'Transcreve fielmente TODO o conteúdo desta imagem: o texto, a matemática em LaTeX (frações com \\frac, expoentes, raízes, etc.), tabelas e tudo o que estiver escrito, incluindo manuscrito. NÃO resolvas nem comentes — devolve só a transcrição do que vês.' },
+    { type: 'image_url', image_url: { url: imageData } }] }] });
+  const answer = await fetch('/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body });
+  if (answer.status === 401) { leave('Chave errada ou cortada.'); throw new Error('sem sessão'); }
+  if (!answer.ok) throw new Error('A rig respondeu com o erro ' + answer.status + '.');
+  const data = await answer.json();
+  return ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
+}
+// Corre um turno do modelo escolhido (o forte) com streaming, desenhando no «node». Devolve a resposta.
+async function streamTurn(node, draftOnFail) {
   running = new AbortController(); $('go').textContent = '■'; $('go').title = 'Parar';
   let reply = '';
   try {
     const answer = await fetch('/v1/chat/completions', { method: 'POST', signal: running.signal, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: $('model').value, stream: true, reasoning_effort: 'low', messages: [{ role: 'system', content: SYSTEM }, ...history] }) });
-    if (answer.status === 401) { leave('Chave errada ou cortada.'); return; }
+      body: JSON.stringify({ model: $('model').value, stream: true, reasoning_effort: 'low', meister_pesquisa: true, messages: messagesForSend() }) });
+    if (answer.status === 401) { leave('Chave errada ou cortada.'); return ''; }
     if (!answer.ok) { let data = {}; try { data = await answer.json(); } catch (e) {} throw new Error((data.error && data.error.message) || 'Erro ' + answer.status); }
     const reader = answer.body.getReader(), decoder = new TextDecoder();
     let pending = '';
@@ -147,8 +235,48 @@ async function ask(text) {
     if (error.name !== 'AbortError') bubble('note', error.message || String(error));
   } finally {
     running = null; $('go').textContent = '↑'; $('go').title = 'Enviar';
-    if (reply) { history.push({ role: 'assistant', content: reply }); keep(); } else { node.remove(); if (history.length && history[history.length - 1].role === 'user') { history.pop(); keep(); $('text').value = $('text').value || text; } }
+    if (reply) { history.push({ role: 'assistant', content: reply }); keep(); renderMath(node); }
+    else { node.remove(); if (history.length && history[history.length - 1].role === 'user') { history.pop(); keep(); if (draftOnFail) $('text').value = $('text').value || draftOnFail; } }
   }
+  return reply;
+}
+async function ask(content) {
+  history.push({ role: 'user', content }); bubble('user', content); keep();
+  const node = bubble('bot', ''); node.textContent = '…';
+  await streamTurn(node, typeof content === 'string' ? content : '');
+}
+// Folha de Excel: envia o ficheiro ao /excel (a SheetBrain na rig analisa com o modelo escolhido) e mostra a resposta.
+async function askExcel(text, file) {
+  const pergunta = (text || '').trim() || 'Analisa esta folha e dá-me os números principais.';
+  bubble('user', '📊 ' + file.name + (text ? '\n\n' + text : ''));
+  const status = bubble('note', '📊 A analisar a folha… (pode demorar no modelo grande)');
+  try {
+    const resp = await fetch('/excel?modelo=' + encodeURIComponent($('model').value) + '&pergunta=' + encodeURIComponent(pergunta),
+      { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/octet-stream' }, body: file });
+    status.remove();
+    if (resp.status === 401) { leave(); return; }
+    const out = await resp.json().catch(() => ({}));
+    if (!resp.ok) { bubble('note', 'Não consegui analisar a folha. ' + (out.erro || ('HTTP ' + resp.status))); return; }
+    const resposta = out.resposta || '(sem resposta)';
+    const rodape = (typeof out.confianca === 'number')
+      ? ('\n\n_confiança ' + out.confianca + (out.validado ? ' · validado' : ' · não validado') + ' · ' + out.segundos + 's_') : '';
+    history.push({ role: 'user', content: '[Folha de Excel «' + file.name + '»] ' + pergunta });
+    history.push({ role: 'assistant', content: resposta }); keep();
+    const node = bubble('bot', ''); rich(node, resposta + rodape); renderMath(node);
+  } catch (error) { status.remove(); bubble('note', 'Falha ao analisar: ' + (error.message || String(error))); }
+}
+// Foto: o modelo de visão LÊ a imagem; depois o modelo escolhido (o forte) responde com base na leitura.
+async function askImage(text, imageData) {
+  const content = [{ type: 'text', text: text || 'Analisa e, se houver, resolve ou verifica isto.' }, { type: 'image_url', image_url: { url: imageData } }];
+  bubble('user', content);  // mostra logo a foto enviada
+  const status = bubble('note', '🖼️ A ler a imagem…');
+  let reading;
+  try { reading = await readImage(imageData); }
+  catch (error) { status.remove(); if (error.message !== 'sem sessão') bubble('note', 'Não consegui ler a imagem. ' + (error.message || '')); return; }
+  status.remove();
+  history.push({ role: 'user', content, reading: reading || '(não consegui ler a imagem)' }); keep();
+  const node = bubble('bot', ''); node.textContent = '…';
+  await streamTurn(node, text);
 }
 
 $('login-form').onsubmit = async event => { event.preventDefault(); key = $('key').value.trim(); $('login-error').textContent = ''; try { await enter(); } catch (error) { key = ''; $('login-error').textContent = error.message; } };
@@ -156,12 +284,24 @@ $('send').onsubmit = event => {
   event.preventDefault();
   if (running) return running.abort();
   let text = $('text').value.trim();
+  if (attach && attach.image) {  // foto: o modelo de visão lê-a, depois o modelo escolhido responde
+    const img = attach.image; attach = null; drawAttach();
+    $('text').value = ''; $('text').style.height = 'auto';
+    return askImage(text, img);
+  }
+  if (attach && attach.excel) {  // folha de Excel: vai ao /excel (SheetBrain na rig) analisar
+    const file = attach.excel; attach = null; drawAttach();
+    $('text').value = ''; $('text').style.height = 'auto';
+    return askExcel(text, file);
+  }
   if (attach) {
     text = (text ? text + '\n\n' : '') + 'Ficheiro anexado «' + attach.nome + '»:\n"""\n' + attach.texto + '\n"""';
     attach = null; drawAttach();
   }
   if (!text) return;
-  $('text').value = ''; $('text').style.height = 'auto'; ask(text);
+  $('text').value = ''; $('text').style.height = 'auto';
+  if (pedeImagem(text)) return painting ? bubble('note', 'Já está uma imagem a ser gerada. Espera que termine.') : gerarImagem(text);
+  ask(text);
 };
 
 // Descarregar um bloco de código como ficheiro (adivinha a extensão pela linguagem do bloco).
@@ -172,15 +312,37 @@ function download(text, lang) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-// Anexar ficheiro: texto lido no próprio telemóvel; imagem/PDF vão ao /extrair (OCR / texto do PDF) na rig.
-let attach = null;  // { nome, texto } a juntar à próxima mensagem
+// Anexar ficheiro: texto lido no próprio telemóvel; PDF e imagens (modelo sem visão) vão ao /extrair (OCR / texto do PDF)
+// na rig; uma imagem com um modelo que vê (visão) vai direta ao modelo, sem OCR.
+let attach = null;  // { nome, texto } ou { nome, image: dataURL } a juntar à próxima mensagem
+let visionByModel = {};  // id do modelo -> vê imagens?
+function modelHasVision() { return !!visionByModel[$('model').value]; }
+// Encolhe a foto no próprio telemóvel antes de a enviar (mais rápido e cabe no pedido); devolve um data URL JPEG.
+async function shrinkImage(file, max = 1600, quality = 0.85) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  } finally { URL.revokeObjectURL(url); }
+}
+function readDataURL(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+}
 function drawAttach() {
   const bar = $('attach');
   if (!attach) { bar.classList.add('hidden'); bar.replaceChildren(); return; }
   bar.classList.remove('hidden'); bar.replaceChildren();
-  const label = document.createElement('span'); label.textContent = '📎 ' + attach.nome + ' — ' + attach.texto.length + ' caracteres';
+  const label = document.createElement('span');
+  label.textContent = attach.image ? ('🖼️ ' + attach.nome)
+    : attach.excel ? ('📊 ' + attach.nome + ' — folha de Excel')
+    : ('📎 ' + attach.nome + ' — ' + attach.texto.length + ' caracteres');
   const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = 'Remover';
   x.onclick = () => { attach = null; drawAttach(); };
+  if (attach.image) { const im = document.createElement('img'); im.src = attach.image; im.className = 'shot mini'; bar.append(im); }
   bar.append(label, x);
 }
 async function grab(input) {
@@ -188,8 +350,14 @@ async function grab(input) {
   if (!file) return;
   const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const image = /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name);
+  const excel = /\.(xlsx|xlsm)$/i.test(file.name);  // folha de cálculo: vai ao /excel (SheetBrain na rig), não se lê como texto
   try {
+    if (excel) { attach = { nome: file.name, excel: file }; drawAttach(); $('text').focus(); return; }
     if (!pdf && !image) { attach = { nome: file.name, texto: await file.text() }; drawAttach(); $('text').focus(); return; }
+    if (image && anyVisionModel()) {  // há um modelo que vê: a foto vai direta (sem OCR); o modelo de visão lê-a no envio
+      let data; try { data = await shrinkImage(file); } catch (e) { data = await readDataURL(file); }
+      attach = { nome: file.name, image: data }; drawAttach(); $('text').focus(); return;
+    }
     const note = bubble('note', 'A extrair texto de ' + file.name + '…');
     const answer = await fetch('/extrair?tipo=' + (pdf ? 'pdf' : 'imagem'), { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': file.type || 'application/octet-stream' }, body: file });
     note.remove();
@@ -200,6 +368,73 @@ async function grab(input) {
     attach = { nome: file.name, texto }; drawAttach(); $('text').focus();
   } catch (error) { bubble('note', error.message || String(error)); }
 }
+// Gerar imagem (🎨): o texto escrito é a descrição. O modelo de conversa passa-a a inglês (o gerador percebe melhor),
+// a rig gera na placa reservada (~1–2 min) e a imagem aparece na conversa com um botão para a guardar.
+let painting = false;
+// «gera uma imagem de…», «cria-me um logótipo…», «desenha um gato…»: pedido de imagem escrito na conversa normal.
+// Verbo de criar + (artigo) + nome de imagem logo a seguir — para «cria uma função que lê uma imagem» não contar.
+function pedeImagem(texto) {
+  const t = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  if (/\?$/.test(t) && t.split(' ').length <= 4) return false;  // «consegues gerar imagens?» é uma pergunta, não um pedido
+  const nome = '(imagem|imagens|foto|fotos|fotografia|fotografias|desenho|desenhos|ilustracao|ilustracoes|logotipo|logotipos|logo|logos|wallpaper|pintura|retrato|poster|cartaz|icone|avatar|picture|image|images|drawing|photo)';
+  const verbo = '(gera|gerar|gere|geres|gerares|cria|criar|crie|faz|fazer|faca|desenha|desenhar|desenhe|pinta|pintar|pinte|manda|mandar|produz|produzir|quero|queria|preciso de|generate|create|draw|make)';
+  const particula = '(?:(?:me|nos|ai|la|so|agora|por favor)\\s+)*';
+  const artigo = '(?:(?:uma?|o|a|an?|the|outra?|mais uma?|nova|novo|duas|dois|tres|umas|uns)\\s+)';
+  // verbo + nome («gera imagem…»), ou verbo + artigo + no máximo um adjetivo + nome («cria-me uma linda imagem…»)
+  if (new RegExp('\\b' + verbo + '(-me|-nos)?\\s+' + particula + '(?:' + artigo + '+(?:[a-z]+\\s+)?)?' + nome + '\\b').test(t)) return true;
+  if (/^(desenha|desenhar|desenhe|pinta|pintar|pinte|draw)(-me)?\s+\S/.test(t)) return true;
+  // «imagem de um gato…», «foto de uma praia…»
+  return new RegExp('^(?:uma?\\s+)?' + nome + '\\s+(?:de|com)\\s+(?:uma?|dois|duas|tres|uns|umas)\\s+\\S').test(t);
+}
+async function promptIngles(texto) {  // devolve a descrição em inglês, ou a original se o modelo não ajudar
+  try {
+    const answer = await fetch('/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: $('model').value, stream: false, reasoning_effort: 'low', max_tokens: 700, messages: [
+        { role: 'system', content: 'You turn a request into one English prompt for an image generator (Stable Diffusion XL). Keep every detail the user asked for, add nothing they did not ask. Reply with the prompt only: no quotes, no explanations.' },
+        { role: 'user', content: texto }] }) });
+    if (!answer.ok) return texto;
+    const data = await answer.json();
+    const out = ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
+    return out && out.length < 1400 ? out : texto;
+  } catch (e) { return texto; }
+}
+async function gerarImagem(texto) {
+  if (painting) return;
+  painting = true;
+  bubble('user', '🎨 ' + texto);
+  const status = bubble('note', '🎨 A preparar a descrição…');
+  const fim = msg => { status.remove(); painting = false; if (msg) bubble('note', msg); };
+  try {
+    const prompt = await promptIngles(texto);
+    status.textContent = '🎨 A gerar a imagem… (1 a 2 minutos)';
+    const pedido = await fetch('/imagem', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+    if (pedido.status === 401) { fim(); return leave('Chave errada ou cortada.'); }
+    const info = await pedido.json().catch(() => ({}));
+    if (!pedido.ok) return fim((info.error && info.error.message) || 'Erro ' + pedido.status);
+    const inicio = Date.now();
+    for (;;) {
+      await new Promise(r => setTimeout(r, 3000));
+      const r = await fetch('/imagem/' + info.id, { headers: { Authorization: 'Bearer ' + key } });
+      if (r.status === 202) { status.textContent = '🎨 A gerar a imagem… ' + Math.round((Date.now() - inicio) / 1000) + ' s'; continue; }
+      if (!r.ok) { const e = await r.json().catch(() => ({})); return fim((e.error && e.error.message) || 'Erro ' + r.status); }
+      const url = URL.createObjectURL(await r.blob());
+      const node = document.createElement('div'); node.className = 'msg bot';
+      const im = document.createElement('img'); im.src = url; im.className = 'shot';
+      const a = Object.assign(document.createElement('a'), { href: url, download: 'meister-imagem-' + Date.now() + '.png', textContent: '⬇ Guardar imagem' });
+      a.style.cssText = 'display:inline-block;margin-top:8px;color:inherit';
+      node.append(im, a); $('log').append(node); im.onload = () => { $('log').scrollTop = $('log').scrollHeight; };
+      history.push({ role: 'user', content: '[Pedido de imagem] ' + texto });
+      history.push({ role: 'assistant', content: '(Imagem gerada. As imagens não ficam guardadas na conversa — usa «Guardar imagem» logo que aparecem.)' }); keep();
+      return fim();
+    }
+  } catch (error) { fim('Falha ao gerar a imagem: ' + (error.message || String(error))); }
+}
+$('paint').onclick = () => {
+  const texto = $('text').value.trim();
+  if (painting) return bubble('note', 'Já está uma imagem a ser gerada. Espera que termine.');
+  if (!texto) { bubble('note', 'Escreve primeiro o que queres ver na imagem e toca no 🎨.'); return $('text').focus(); }
+  $('text').value = ''; $('text').style.height = 'auto'; gerarImagem(texto);
+};
 $('clip').onclick = () => $('file').click();
 $('cam').onclick = () => $('photo').click();
 $('file').onchange = () => grab($('file'));
@@ -208,11 +443,22 @@ $('text').oninput = () => { $('text').style.height = 'auto'; $('text').style.hei
 $('text').onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !('ontouchstart' in window)) { event.preventDefault(); $('send').requestSubmit(); } };
 $('model').onchange = () => store.set('modelo', $('model').value);
 $('new').onclick = () => { if (running) running.abort(); history = []; keep(); draw(); attach = null; drawAttach(); $('text').focus(); };
-$('leave').onclick = () => { if (running) running.abort(); history = []; keep(); leave(); };
+// Sair fecha só a app; a chave fica guardada (só se pede à primeira vez). A chave só se esquece se for cortada/errada (leave()).
+$('leave').onclick = () => { if (running) running.abort(); window.close(); setTimeout(() => bubble('note', 'Podes fechar a app. A chave fica guardada para a próxima vez.'), 300); };
 if (key) enter().catch(error => leave(error.message)); else $('key').focus();
 
 // Instalar como app: o browser avisa quando deixa (Android, Chrome, Edge); no iPhone é pelo menu Partilhar.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Auto-atualização: quando entra uma versão nova do service worker, a app recarrega-se sozinha para a apanhar
+// (sem desinstalar). Guarda contra ciclos e não recarrega na primeira instalação.
+if ('serviceWorker' in navigator) {
+  const jaControla = !!navigator.serviceWorker.controller;
+  let aRecarregar = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (aRecarregar || !jaControla) return;
+    aRecarregar = true; location.reload();
+  });
+  navigator.serviceWorker.register('/sw.js').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {});
+}
 const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 let offer = null;
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); offer = event; if (!installed) $('install').classList.remove('hidden'); });
@@ -225,11 +471,81 @@ function abrirRemoto(ip) {
   ip = (ip || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!ip) return;
   store.set('pc_ip', ip);
-  location.href = 'http://' + (/:\d+$/.test(ip) ? ip : ip + ':8765');
+  window.open('http://' + (/:\d+$/.test(ip) ? ip : ip + ':8765'), '_blank');
 }
 $('pc-ip').value = store.get('pc_ip') || '__PC_IP__';
 $('pc-abrir').onclick = () => abrirRemoto($('pc-ip').value);
 $('remoto-pc').onclick = () => abrirRemoto(store.get('pc_ip') || '__PC_IP__');
+$('admin-rig').onclick = () => { const base = /^https?:\/\//i.test(RIG_LAN) ? RIG_LAN : 'http://' + RIG_LAN; window.open(base.replace(/\/+$/, '') + '/admin#k=' + encodeURIComponent(store.get('chave') || key || ''), '_blank'); };
+
+// Painel de temperaturas das placas (só admin) + reiniciar a rig, pelo porteiro.
+let gpuTimer = null;
+async function gpuRefresh() {
+  try {
+    const r = await fetch('/admin/gpus', { headers: { Authorization: 'Bearer ' + key } });
+    if (!r.ok) { $('gpu-rows').textContent = 'Sem leitura (' + r.status + ').'; return; }
+    const gpus = (await r.json()).gpus || [];
+    $('gpu-rows').innerHTML = gpus.map(g => {
+      const mh = typeof g.mem_temp === 'number' && g.mem_temp >= 95;
+      const mem = g.mem_temp != null ? g.mem_temp + '°' : '–';
+      return '<div class="gr"><b>GPU ' + g.index + '</b>'
+        + '<span>🌡️ ' + (g.temp != null ? g.temp + '°' : '–') + '</span>'
+        + '<span class="' + (mh ? 'hot' : '') + '">🧠 ' + mem + '</span>'
+        + '<span>🌀 ' + (g.fan != null ? g.fan + '%' : '–') + '</span></div>';
+    }).join('') || 'Sem placas de pé.';
+  } catch (e) { $('gpu-rows').textContent = 'Sem ligação à rig.'; }
+}
+function gpuOpen() { $('gpu-overlay').classList.remove('hidden'); gpuRefresh(); if (gpuTimer) clearInterval(gpuTimer); gpuTimer = setInterval(gpuRefresh, 5000); }
+function gpuClose() { $('gpu-overlay').classList.add('hidden'); if (gpuTimer) { clearInterval(gpuTimer); gpuTimer = null; } }
+$('gpu-btn').onclick = gpuOpen;
+$('gpu-close').onclick = gpuClose;
+$('gpu-overlay').onclick = e => { if (e.target === $('gpu-overlay')) gpuClose(); };
+$('gpu-reboot').onclick = async () => {
+  if (!confirm('Reiniciar a rig agora? O chat, o código e as imagens ficam indisponíveis 1-2 minutos.')) return;
+  $('gpu-reboot-st').textContent = 'A reiniciar…';
+  try {
+    const r = await fetch('/admin/reboot', { method: 'POST', headers: { Authorization: 'Bearer ' + key } });
+    $('gpu-reboot-st').textContent = r.ok ? 'Reinício enviado — a rig volta em 1-2 min.' : 'Falhou (' + r.status + ').';
+  } catch (e) { $('gpu-reboot-st').textContent = 'Reinício enviado (a ligação caiu, é normal).'; }
+};
+
+// Barra de progresso do carregamento dos modelos (modo troca / depois de reiniciar).
+let rlTimer = null, rlWas = false;
+async function rlPoll() {
+  let next = 4000;
+  try {
+    if (key) {
+      const r = await fetch('/status', { headers: { Authorization: 'Bearer ' + key } });
+      if (r.ok) {
+        const estado = await r.json();
+        const cur = estado.a_carregar, box = $('rig-loading');
+        // «rig livre / em uso»: todos veem se está ocupada; quem (e que modelo) só chega a chaves admin
+        const u = estado.uso, tag = $('rig-uso');
+        if (u && tag) {
+          const outros = u.a_gerar - u.meus;
+          const nomes = (u.quem || []).map(q => q.nome === 'dono' ? 'dono' : q.nome).filter((n, i, a) => a.indexOf(n) === i).join(', ');
+          tag.textContent = !u.a_gerar ? 'livre' : !outros ? 'a responder-te' : nomes ? 'em uso: ' + nomes : 'ocupada — vais esperar a tua vez';
+          tag.title = (u.quem || []).map(q => q.nome + ' · ' + q.modelo + ' · há ' + q.segundos + ' s').join('\n');
+          tag.classList.toggle('ocupada', !!u.a_gerar);
+          tag.classList.remove('hidden');
+        } else if (tag) tag.classList.add('hidden');
+        if (cur && cur.nome) {
+          const pct = Math.min(97, Math.max(1, Math.round((cur.segundos / (cur.estimativa || 180)) * 100)));
+          $('rig-loading-text').textContent = '⏳ A carregar ' + cur.nome + '… ' + pct + '%';
+          $('rig-loading-fill').style.width = pct + '%';
+          box.classList.remove('hidden'); rlWas = true; next = 1500;
+        } else if (rlWas) {
+          rlWas = false;
+          $('rig-loading-text').textContent = '✓ Modelo pronto';
+          $('rig-loading-fill').style.width = '100%';
+          setTimeout(() => box.classList.add('hidden'), 1600);
+        }
+      }
+    }
+  } catch (e) { /* ignora: rig a reiniciar ou sem ligação */ }
+  rlTimer = setTimeout(rlPoll, next);
+}
+rlPoll();
 </script>
 </body>
 </html>

@@ -41,7 +41,8 @@ th { color:var(--dim); font-weight:500; font-size:13px; border-top:0; }
   <div id="panel" class="hidden">
     <section class="card">
       <h2>Novo amigo</h2>
-      <form id="create" class="row"><input id="name" class="grow" type="text" maxlength="40" placeholder="Nome (ex.: Rui)" autocomplete="off"><span id="create-models"></span><button class="main">Criar chave</button></form>
+      <form id="create" class="row"><input id="name" class="grow" type="text" maxlength="40" placeholder="Nome (ex.: Rui)" autocomplete="off"><span id="create-models"></span><label id="create-admin-wrap" class="check hidden"><input type="checkbox" id="create-admin"> Administrador</label><button class="main">Criar chave</button></form>
+      <div id="create-admin-note" class="dim small hidden" style="margin-top:8px">Um administrador pode abrir esta página e gerir os amigos (de dentro da rede). O dono manda sempre.</div>
     </section>
 
     <section id="newkey" class="card hidden">
@@ -97,7 +98,9 @@ function showKey(name, value) {
 }
 
 async function refresh() {
-  const state = await api('GET', '/admin/estado');
+  const state = await api('GET', '/admin/estado'), owner = !!state.dono;
+  $('create-admin-wrap').classList.toggle('hidden', !owner);
+  $('create-admin-note').classList.toggle('hidden', !owner);
   if (JSON.stringify(models) !== JSON.stringify(state.modelos)) {
     models = state.modelos;
     $('create-models').replaceChildren(boxes(models.slice(0, 1)));
@@ -109,12 +112,14 @@ async function refresh() {
     const busy = friend.a_decorrer ? ' · ' + friend.a_decorrer + ' a decorrer' : '';
     return make('tr', null,
       make('td', null, make('strong', null, friend.nome), make('div', { className: 'dim small' }, 'desde ' + (friend.criado || '?'))),
-      make('td', null, make('span', { className: 'tag ' + (friend.ativo ? 'on' : 'off') }, friend.ativo ? 'ativo' : 'cortado')),
+      make('td', null, make('span', { className: 'tag ' + (friend.ativo ? 'on' : 'off') }, friend.ativo ? 'ativo' : 'cortado'),
+        friend.admin ? make('span', { className: 'tag', style: 'margin-left:6px;color:var(--accent);border-color:var(--accent)' }, 'admin') : ''),
       make('td', null, boxes(friend.modelos, chosen => act(() => api('POST', path, { modelos: chosen })))),
       make('td', null, friend.pedidos_hoje + ' pedido(s)' + busy),
       make('td', null, when(friend.ultimo)),
       make('td', null, make('div', { className: 'row' },
         make('button', { onclick: () => act(() => api('POST', path, { ativo: !friend.ativo })) }, friend.ativo ? 'Cortar' : 'Reativar'),
+        owner ? make('button', { onclick: () => act(() => api('POST', path, { admin: !friend.admin })) }, friend.admin ? 'Tirar admin' : 'Tornar admin') : '',
         make('button', { onclick: () => confirm('Gerar uma chave nova para ' + friend.nome + '? A chave antiga deixa de funcionar.') && act(async () => { const made = await api('POST', path, { nova_chave: true }); showKey(friend.nome, made.chave); }) }, 'Nova chave'),
         make('button', { className: 'danger', onclick: () => confirm('Apagar ' + friend.nome + '? A chave dele deixa de funcionar.') && act(() => api('DELETE', path)) }, 'Apagar'))));
   }));
@@ -140,7 +145,7 @@ $('login-form').onsubmit = async event => {
 $('create').onsubmit = event => {
   event.preventDefault();
   const name = $('name').value.trim(), chosen = [...$('create-models').querySelectorAll('input:checked')].map(item => item.value);
-  act(async () => { const made = await api('POST', '/admin/amigos', { nome: name, modelos: chosen }); showKey(made.nome, made.chave); $('name').value = ''; });
+  act(async () => { const made = await api('POST', '/admin/amigos', { nome: name, modelos: chosen, admin: $('create-admin').checked }); showKey(made.nome, made.chave); $('name').value = ''; $('create-admin').checked = false; });
 };
 $('copy').onclick = async () => {
   const field = $('newkey-value');

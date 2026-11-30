@@ -147,7 +147,7 @@ gate() {
 	[[ -s run/porteiro.log ]] && mv -f run/porteiro.log run/porteiro.anterior.log
 	# As variáveis do modo troca (SLOTS, QUENTES, ...) vão sempre; vazias, o porteiro fica no modo antigo (lê run/servers).
 	RIG_HOME=$RIG_HOME GATE_PROXY=$GATE_PROXY GATE_FRIEND_PARALLEL=$GATE_FRIEND_PARALLEL \
-		SLOTS="$SLOTS" QUENTES="$QUENTES" VAGA_FIXA="$VAGA_FIXA" KEEPALIVE="$KEEPALIVE" MODEL_PORT="$PORT" PC_IP="$PC_IP" \
+		SLOTS="$SLOTS" QUENTES="$QUENTES" VAGA_FIXA="$VAGA_FIXA" KEEPALIVE="$KEEPALIVE" MODEL_PORT="$PORT" PC_IP="$PC_IP" RIG_LAN="$RIG_LAN" \
 		CTX="$CTX" PARALLEL="$PARALLEL" CACHE_RAM="$CACHE_RAM" CHECKPOINTS="$CHECKPOINTS" EXTRA="$EXTRA" \
 		LLAMA_SH="$RIG_HOME/llama.sh" \
 		python3 "$(pwd)/porteiro.py" "$GATE_PORT" "$HOST" "$(pwd)/run" > run/porteiro.log 2>&1 &
